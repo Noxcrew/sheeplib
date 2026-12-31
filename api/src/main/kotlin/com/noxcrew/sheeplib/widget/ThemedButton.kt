@@ -70,18 +70,20 @@ public open class ThemedButton(
 
         when {
             messageWidth > maxWidth && scrollText -> {
-                val renderer = graphics.textRendererForWidget(
-                    this, GuiGraphicsExtractor.HoveredTextEffects.TOOLTIP_AND_CURSOR
-                )
-                renderer.acceptScrolling(
-                    message,
-                    x + theme.dimensions.paddingInner + maxWidth / 2,
-                    x + theme.dimensions.paddingInner,
-                    x + theme.dimensions.paddingInner + maxWidth,
-                    getY(),
-                    getY() + getHeight(),
-                    if (isEnabled) renderer.defaultParameters() else renderer.defaultParameters().withOpacity(Dialog.POPUP_FOCUSED_OPACITY)
-                )
+                if (maxWidth > 0 && getHeight() > 0) {
+                    val renderer = graphics.textRendererForWidget(
+                        this, GuiGraphicsExtractor.HoveredTextEffects.TOOLTIP_AND_CURSOR
+                    )
+                    renderer.acceptScrolling(
+                        message,
+                        x + theme.dimensions.paddingInner + maxWidth / 2,
+                        x + theme.dimensions.paddingInner,
+                        x + theme.dimensions.paddingInner + maxWidth,
+                        getY(),
+                        getY() + getHeight(),
+                        if (isEnabled) renderer.defaultParameters() else renderer.defaultParameters().withOpacity(Dialog.POPUP_FOCUSED_OPACITY)
+                    )
+                }
             }
 
             centreText -> graphics.centeredText(minecraft.font, message, x + 1 + width / 2, y, color)

@@ -94,7 +94,7 @@ public class DropdownButton<T : Any>(
         private var pageSize = 0
 
         override fun renderBackground(graphics: GuiGraphicsExtractor) {
-            if (pageSize >= options.size) return
+            if (pageSize <= 0 || pageSize >= options.size) return
             val scrollbarHeight = (height * pageSize.toFloat() / options.size).roundToInt()
             val scrollbarY = y + ((height - scrollbarHeight) * scroll / (options.size - pageSize))
 
@@ -103,13 +103,15 @@ public class DropdownButton<T : Any>(
                 scrollbarY,
                 x + width + 2,
                 scrollbarY + scrollbarHeight,
-            theme.colors.textSecondary
+                theme.colors.textSecondary
             )
         }
 
         override fun layout(): Layout {
             val buttonHeight = Minecraft.getInstance().font.lineHeight + 3
-            pageSize = (Minecraft.getInstance().window.guiScaledHeight - BOTTOM_EDGE_DEAD_ZONE) / buttonHeight
+            pageSize = ((Minecraft.getInstance().window.guiScaledHeight - BOTTOM_EDGE_DEAD_ZONE) / buttonHeight)
+                .coerceAtLeast(1)
+            scroll = scroll.coerceIn(0, (options.size - pageSize).coerceAtLeast(0))
 
             this@SelectionPopup.height = buttonHeight * options.size.coerceAtMost(pageSize)
             val isScrolling = options.size > pageSize
@@ -129,6 +131,15 @@ public class DropdownButton<T : Any>(
                         }.add(LayoutConstants.LEFT)
                     }
             }
+        }
+
+        override fun onViewportResize() {
+            if (state == State.ACTIVE) {
+                init()
+                x = this@DropdownButton.x
+                y = this@DropdownButton.y
+            }
+            popup?.onViewportResize()
         }
 
         private fun select(value: T) {
