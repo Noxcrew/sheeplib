@@ -17,7 +17,6 @@ import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.renderer.RenderPipelines
 import net.minecraft.network.chat.Component
 import net.minecraft.util.ARGB
-import net.minecraft.util.Mth
 import org.jetbrains.annotations.ApiStatus.ScheduledForRemoval
 import org.slf4j.LoggerFactory
 import java.io.Closeable
@@ -112,18 +111,31 @@ public abstract class Dialog(
     }
 
     final override fun setX(i: Int) {
-        val adjustedX = Mth.clamp(i, 0, (Minecraft.getInstance().window.guiScaledWidth) - width)
-        dialogLayout.x = adjustedX + theme.dimensions.paddingOuter
+        val adjustedX = clampCoordinate(i, width, Minecraft.getInstance().window.guiScaledWidth)
+        if (::dialogLayout.isInitialized) {
+            dialogLayout.x = adjustedX + theme.dimensions.paddingOuter
+        }
         title?.x = adjustedX
         super.setX(adjustedX)
     }
 
     final override fun setY(i: Int) {
         val adjustedY =
-            Mth.clamp(i, 0, (Minecraft.getInstance().window.guiScaledHeight) - height - BOTTOM_EDGE_DEAD_ZONE)
-        dialogLayout.y = adjustedY + theme.dimensions.paddingOuter + titleHeight()
+            clampCoordinate(i, height, Minecraft.getInstance().window.guiScaledHeight, BOTTOM_EDGE_DEAD_ZONE)
+        if (::dialogLayout.isInitialized) {
+            dialogLayout.y = adjustedY + theme.dimensions.paddingOuter + titleHeight()
+        }
         title?.y = adjustedY
         super.setY(adjustedY)
+    }
+
+    /** Re-clamps this dialog and any open popup within the current viewport bounds. */
+    internal open fun onViewportResize() {
+        if (state == State.ACTIVE) {
+            x = x
+            y = y
+        }
+        popup?.onViewportResize()
     }
 
     // fixme: why is this different to Dialog.layout?
@@ -236,34 +248,44 @@ public abstract class Dialog(
     }
 
     override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, i: Int, j: Int, f: Float) {
-        renderBackground(graphics)
+        graphics.withViewportScissor {
+            renderBackground(graphics)
 
-        // Ensure none of the elements in the child widget can be focused
-        val focused = isPopupFocused()
-        for (it in children) {
-            if (it is AbstractWidgetExt) {
-                it.`sheeplib$setHoverable`(!focused)
+            // Ensure none of the elements in the child widget can be focused
+            val focused = isPopupFocused()
+            for (it in children) {
+                if (it is AbstractWidgetExt) {
+                    it.`sheeplib$setHoverable`(!focused)
+                }
             }
-        }
 
-        if (focused) {
-            // If the pop-up is focused we render the sub-dialog with an opacity override so all text
-            // is drawn slightly opaque. We cannot draw everything with a reduced opacity but text is
-            // most common so worth overriding.
-            val override = (graphics as GuiGraphicsExt).`sheeplib$getTextOpacityOverride`()
-            (graphics as GuiGraphicsExt).`sheeplib$setTextOpacityOverride`(POPUP_FOCUSED_OPACITY)
-            super.extractWidgetRenderState(graphics, i, j, f)
-            (graphics as GuiGraphicsExt).`sheeplib$setTextOpacityOverride`(override)
-        } else {
-            super.extractWidgetRenderState(graphics, i, j, f)
-        }
+            if (focused) {
+                // If the pop-up is focused we render the sub-dialog with an opacity override so all text
+                // is drawn slightly opaque. We cannot draw everything with a reduced opacity but text is
+                // most common so worth overriding.
+                val override = (graphics as GuiGraphicsExt).`sheeplib$getTextOpacityOverride`()
+                (graphics as GuiGraphicsExt).`sheeplib$setTextOpacityOverride`(POPUP_FOCUSED_OPACITY)
+                try {
+                    super.extractWidgetRenderState(graphics, i, j, f)
+                } finally {
+                    (graphics as GuiGraphicsExt).`sheeplib$setTextOpacityOverride`(override)
+                }
+            } else {
+                super.extractWidgetRenderState(graphics, i, j, f)
+            }
 
-        popup?.extractRenderState(graphics, i, j, f)
+            popup?.extractRenderState(graphics, i, j, f)
+        }
     }
 
     internal companion object {
         internal const val BOTTOM_EDGE_DEAD_ZONE: Int = 20
         internal const val POPUP_FOCUSED_OPACITY = 0.7f
+
+        internal fun clampCoordinate(value: Int, size: Int, viewportSize: Int, endMargin: Int = 0): Int {
+            val max = (viewportSize - size - endMargin).coerceAtLeast(0)
+            return value.coerceIn(0, max)
+        }
     }
 
     /** A dialog's state. */
@@ -280,5 +302,44 @@ public abstract class Dialog(
         /** The dialog has been closed. */
         CLOSED(true),
         ;
+    }
+}
+
+/**
+ * Clips rendering to the current GUI viewport so child widgets extending past screen bounds
+ * never submit out-of-bounds or zero-sized scissor rectangles, while keeping the scissor stack balanced.
+ */
+internal inline fun GuiGraphicsExtractor.withViewportScissor(block: () -> Unit) {
+    withViewportScissor(
+        guiWidth = guiWidth(),
+        guiHeight = guiHeight(),
+        pushIdentityScissor = { width, height ->
+            pose().pushMatrix()
+            try {
+                pose().identity()
+                enableScissor(0, 0, width, height)
+            } finally {
+                pose().popMatrix()
+            }
+        },
+        popScissor = ::disableScissor,
+        block = block,
+    )
+}
+
+internal inline fun withViewportScissor(
+    guiWidth: Int,
+    guiHeight: Int,
+    pushIdentityScissor: (Int, Int) -> Unit,
+    popScissor: () -> Unit,
+    block: () -> Unit,
+) {
+    if (guiWidth <= 0 || guiHeight <= 0) return
+
+    pushIdentityScissor(guiWidth, guiHeight)
+    try {
+        block()
+    } finally {
+        popScissor()
     }
 }

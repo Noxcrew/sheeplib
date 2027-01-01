@@ -2,6 +2,7 @@ package com.noxcrew.sheeplib
 
 import com.mojang.blaze3d.platform.InputConstants
 import com.noxcrew.sheeplib.dialog.Dialog
+import com.noxcrew.sheeplib.dialog.withViewportScissor
 import kotlinx.atomicfu.atomic
 import kotlinx.atomicfu.update
 import net.minecraft.ChatFormatting
@@ -35,14 +36,45 @@ public object DialogContainer : ContainerEventHandler, NarratableEntry, Renderab
     /** Whether the container is currently being dragged. */
     private var isDragging: Boolean = false
 
+    private var lastGuiWidth: Int = -1
+    private var lastGuiHeight: Int = -1
+
+    /** Re-clamps all open dialogs within the current viewport bounds. */
+    public fun onResize() {
+        val window = minecraft.window
+        onResize(window.guiScaledWidth, window.guiScaledHeight)
+    }
+
+    private fun onResize(guiWidth: Int, guiHeight: Int) {
+        if (guiWidth <= 0 || guiHeight <= 0) return
+        lastGuiWidth = guiWidth
+        lastGuiHeight = guiHeight
+        children.value.forEach {
+            (it as? Dialog)?.onViewportResize()
+        }
+    }
+
     /** Renders all opened dialogs. */
     public override fun extractRenderState(guiGraphics: GuiGraphicsExtractor, i: Int, j: Int, f: Float) {
+        val currentChildren = children.value
+        if (currentChildren.isEmpty()) return
+
+        val guiWidth = guiGraphics.guiWidth()
+        val guiHeight = guiGraphics.guiHeight()
+        if (guiWidth <= 0 || guiHeight <= 0) return
+
+        if (guiWidth != lastGuiWidth || guiHeight != lastGuiHeight) {
+            onResize(guiWidth, guiHeight)
+        }
+
         val cursorIsActive = minecraft?.gui?.screen() is ChatScreen
 
         val childX = if (cursorIsActive) minecraft.mouseHandler.getScaledXPos(minecraft.window) else -1
         val childY = if (cursorIsActive) minecraft.mouseHandler.getScaledYPos(minecraft.window) else -1
-        children.value.forEach {
-            (it as Renderable).extractRenderState(guiGraphics, childX.toInt(), childY.toInt(), f)
+        guiGraphics.withViewportScissor {
+            currentChildren.forEach {
+                (it as Renderable).extractRenderState(guiGraphics, childX.toInt(), childY.toInt(), f)
+            }
         }
     }
 
